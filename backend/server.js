@@ -2,8 +2,41 @@ import express from 'express';
 import cors from 'cors';
 import 'dotenv/config';
 import mysql from 'mysql2/promise';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import { schema } from './schema.js';
 import { validate } from './validate.js';
+
+const sslCfg = process.env.DB_SSL === 'true'
+  ? { rejectUnauthorized: true, ...(process.env.DB_CA ? { ca: process.env.DB_CA.replace(/\\n/g, '\n') } : {}) }
+  : undefined;
+const DB = process.env.DB_NAME || 'internship_placement_db';
+
+// Auto-setup: creates the database, tables and sample data on first run if they are missing
+let ready;
+function ensureDb() {
+  ready ??= (async () => {
+    const c = await mysql.createConnection({
+      host: process.env.DB_HOST || 'localhost', user: process.env.DB_USER || 'root',
+      password: process.env.DB_PASSWORD || 'root123', port: Number(process.env.DB_PORT || 3306),
+      ssl: sslCfg, multipleStatements: true,
+    });
+    try {
+      await c.query(`CREATE DATABASE IF NOT EXISTS \`${DB}\``);
+      await c.query(`USE \`${DB}\``);
+      const [t] = await c.query("SHOW TABLES LIKE 'department'");
+      if (!t.length) {
+        const dir = path.dirname(fileURLToPath(import.meta.url));
+        const sql = fs.readFileSync(path.join(dir, '../database/database.sql'), 'utf8')
+          .replace(/^(DROP DATABASE|CREATE DATABASE|USE)\b.*$/gim, '');
+        await c.query(sql);
+        console.log('✅ Database tables created');
+      }
+    } finally { await c.end(); }
+  })().catch((e) => { ready = null; throw e; });
+  return ready;
+}
 
 const pool = mysql.createPool({
   host: process.env.DB_HOST || 'localhost',
@@ -11,7 +44,7 @@ const pool = mysql.createPool({
   password: process.env.DB_PASSWORD || 'root123',
   port: Number(process.env.DB_PORT || 3306),
   database: process.env.DB_NAME || 'internship_placement_db',
-  ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: true } : undefined,
+  ssl: sslCfg,
   dateStrings: true,
   connectionLimit: 10,
 });
@@ -19,6 +52,7 @@ const pool = mysql.createPool({
 const app = express();
 app.use(cors());
 app.use(express.json());
+app.use('/api', async (req, res, next) => { try { await ensureDb(); next(); } catch (e) { dbError(e, res); } });
 
 // ---------- helpers ----------
 const label = (t, alias) => t.labelSql.replace(/\$/g, alias);
