@@ -71,7 +71,7 @@ export const schema = {
     ],
   },
   placement_drive: {
-    title: 'Placement Drives', icon: 'target', pk: ['drive_id'], labelSql: "CONCAT($.job_role,' #',$.drive_id)",
+    title: 'Placement Drives', public: true, icon: 'target', pk: ['drive_id'], labelSql: "CONCAT($.job_role,' #',$.drive_id)",
     fields: [
       { name: 'company_id', label: 'Company', type: 'ref', ref: 'company', required: true },
       { name: 'job_role', label: 'Job Role', type: 'text', required: true, min: 2, max: 100 },
