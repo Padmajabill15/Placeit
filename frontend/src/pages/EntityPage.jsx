@@ -31,10 +31,11 @@ export default function EntityPage({ meta, admin, onSignedOut }) {
     }).finally(() => setLoading(false));
   };
   const loadOptions = () => {
+    if (!admin) return; // only the add/edit form needs these
     const refs = [...new Set(meta.fields.filter((f) => f.type === 'ref').map((f) => f.ref))];
     refs.forEach((r) => api.get(`/${r}/options`).then((res) => setOpts((o) => ({ ...o, [r]: res.data }))).catch(() => {}));
   };
-  useEffect(() => { load(); loadOptions(); }, [meta.key]);
+  useEffect(() => { load(); loadOptions(); }, [meta.key, admin]);
 
   const filtered = useMemo(() => {
     const s = q.toLowerCase();

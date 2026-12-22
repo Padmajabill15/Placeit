@@ -8,6 +8,7 @@ import { fileURLToPath } from 'url';
 import { schema } from './schema.js';
 import { validate } from './validate.js';
 import { addAuth, isAdmin } from './auth.js';
+import { addRegistration, isPublicWrite } from './register.js';
 
 const sslCfg = process.env.DB_SSL === 'true'
   ? { rejectUnauthorized: true, ...(process.env.DB_CA ? { ca: process.env.DB_CA.replace(/\\n/g, '\n') } : {}) }
@@ -78,7 +79,8 @@ if (process.env.VERCEL) app.set('trust proxy', 1); // real visitor IP for the lo
 app.use(cors());
 app.use(express.json());
 // Must stay above the data routes
-addAuth(app, (p) => p === '/meta' || Object.keys(schema).some((k) => schema[k].public && p === `/${k}`));
+addAuth(app, (req) => isPublicWrite(req) || (['GET', 'HEAD'].includes(req.method)
+  && (['/meta', '/register'].includes(req.path) || Object.keys(schema).some((k) => schema[k].public && req.path === `/${k}`))));
 app.use('/api', async (req, res, next) => { try { await ensureDb(); next(); } catch (e) { dbError(e, res); } });
 
 // ---------- helpers ----------
@@ -144,9 +146,12 @@ const ent = (req, res, next) => {
 };
 
 // ---------- routes ----------
+addRegistration(app, { read, getConn, save, dbError });
+
 // Visitors only get the definitions of the public entities, so the menu shows just those
 app.get('/api/meta', (req, res) =>
-  res.json(Object.entries(schema).filter(([, t]) => t.public || isAdmin(req)).map(([key, t]) => ({ key, title: t.title, icon: t.icon, pk: t.pk, fields: t.fields, extraCols: t.extraCols || [] }))));
+  res.json(Object.entries(schema).filter(([, t]) => t.public || isAdmin(req)).map(([key, t]) => ({ key, title: t.title, icon: t.icon, public: Boolean(t.public), pk: t.pk,
+    fields: t.fields.filter((f) => !f.private || isAdmin(req)), extraCols: t.extraCols || [] }))));
 
 app.get('/api/stats', async (req, res) => {
   try {
@@ -173,7 +178,12 @@ app.get('/api/:entity/options', ent, async (req, res) => {
 });
 
 app.get('/api/:entity', ent, async (req, res) => {
-  try { const [rows] = await read(buildSelect(req.key)); res.json(rows); }
+  try { const [rows] = await read(buildSelect(req.key));
+    if (!isAdmin(req)) {
+      for (const f of req.t.fields.filter((x) => x.private)) for (const r of rows) { delete r[f.name]; delete r[`${f.name}_label`]; }
+    }
+    res.json(rows);
+  }
   catch (e) { dbError(e, res); }
 });
 

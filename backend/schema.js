@@ -1,5 +1,6 @@
 // Single source of truth for every entity: drives API, validation and the React UI.
 // public: true = visitors can read it without logging in. Everything else is admin only.
+// private: true on a field of a public entity = only the admin gets that field.
 // labelSql: "$" is replaced with the table alias.
 const today = { type: 'date' };
 export const schema = {
@@ -39,14 +40,14 @@ export const schema = {
     ],
   },
   internship: {
-    title: 'Internships', icon: 'award', pk: ['internship_id'], labelSql: "CONCAT($.role,' #',$.internship_id)",
+    title: 'Internships', public: true, icon: 'award', pk: ['internship_id'], labelSql: "CONCAT($.role,' #',$.internship_id)",
     fields: [
       { name: 'role', label: 'Role', type: 'text', required: true, min: 2, max: 100 },
       { name: 'duration_months', label: 'Duration (months)', type: 'number', required: true, min: 1, max: 12, integer: true },
       { name: 'stipend', label: 'Stipend (₹/month)', type: 'number', required: true, min: 0, max: 500000 },
       { name: 'deadline', label: 'Deadline', type: 'date', required: true },
       { name: 'company_id', label: 'Company', type: 'ref', ref: 'company', required: true },
-      { name: 'coordinator_id', label: 'Managed By', type: 'ref', ref: 'coordinator', required: true },
+      { name: 'coordinator_id', label: 'Managed By', type: 'ref', ref: 'coordinator', required: true, private: true },
     ],
   },
   internship_application: {

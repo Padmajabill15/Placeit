@@ -66,9 +66,9 @@ export function addAuth(app, isPublic) {
     res.json({ admin: false, message: 'Logged out' });
   });
 
-  // Everything below needs the admin, except reading the public pages' data
+  // Everything below needs the admin, except what isPublic allows (public pages and registration)
   app.use('/api', (req, res, next) => {
-    if (isAdmin(req) || (['GET', 'HEAD'].includes(req.method) && isPublic(req.path))) return next();
+    if (isAdmin(req) || isPublic(req)) return next();
     res.status(401).json({ message: 'Please log in as admin' });
   });
 }

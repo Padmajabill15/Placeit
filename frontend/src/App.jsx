@@ -6,6 +6,7 @@ import Layout from './components/Layout';
 import Home from './pages/Home';
 import Dashboard from './pages/Dashboard';
 import EntityPage from './pages/EntityPage';
+import Register from './pages/Register';
 
 export default function App() {
   const [meta, setMeta] = useState([]);
@@ -28,7 +29,7 @@ export default function App() {
 
   const signedOut = () => setAdmin(false);
   // Right after logging out the old menu is still loaded, so hide private pages at once
-  const visible = admin ? meta : meta.filter((m) => m.key === 'company');
+  const visible = admin ? meta : meta.filter((m) => m.public);
 
   if (error) return <div className="center-msg"><div className="glass card">⚠️ {error}</div></div>;
   if (!meta.length) return <div className="center-msg"><div className="loader" /></div>;
@@ -39,6 +40,8 @@ export default function App() {
         <Routes location={location} key={location.pathname}>
           <Route path="/" element={admin ? <Dashboard meta={visible} onSignedOut={signedOut} /> : <Home onLogin={() => setLogin(true)} />} />
           {visible.map((m) => <Route key={m.key} path={`/${m.key}`} element={<EntityPage meta={m} admin={admin} onSignedOut={signedOut} />} />)}
+          <Route path="/register/student" element={<Register kind="student" />} />
+          <Route path="/register/drive" element={<Register kind="drive" />} />
           <Route path="*" element={
             <div className="glass card locked">
               <h1>{admin ? 'Page not found' : 'Admin login required'}</h1>

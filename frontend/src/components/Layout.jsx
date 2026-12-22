@@ -26,6 +26,8 @@ export default function Layout({ meta, admin, setAdmin, login, setLogin, childre
               <NavLink to={`/${m.key}`} onClick={() => setOpen(false)}><Icon name={m.icon} /> {m.title}</NavLink>
             </motion.div>
           ))}
+          {!admin && <NavLink to="/register/student" onClick={() => setOpen(false)}><Icon name="users" /> Student Registration</NavLink>}
+          {!admin && <NavLink to="/register/drive" onClick={() => setOpen(false)}><Icon name="check-square" /> Drive Registration</NavLink>}
         </nav>
       </aside>
       {open && <div className="overlay" onClick={() => setOpen(false)} />}

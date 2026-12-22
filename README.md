@@ -7,7 +7,7 @@ Full-stack project built from the ER diagram: **React (Vite) + Node.js/Express +
 - Full CRUD (Add / Edit / Delete / Search) with data stored in MySQL
 - Validation on **both** frontend and backend (same rules file `validate.js`): required fields, name/email/phone formats, CGPA 0–10, age 17–40, no future application dates, end date ≥ start date, etc.
 - Business rules: student CGPA must meet drive eligibility, an offer needs a registration first, applications must be before the internship deadline, duplicate & foreign-key errors shown as friendly messages
-- **Admin login**: visitors only see the home page and Companies; all other data, and every change, needs the admin email and password (enforced by the API, not just hidden in the UI)
+- **Admin login**: visitors only see the home page, Companies and Internships (without the coordinator's name), and can register as a student or for a drive. The student list is never shown to them; all other data, and every change, needs the admin email and password (enforced by the API, not just hidden in the UI)
 - Animated glassmorphism UI (Framer Motion), dashboard with live counts and charts, toast notifications, fully responsive (mobile card view + slide-in menu)
 
 ## Requirements
@@ -45,7 +45,7 @@ frontend/src/           React app (Dashboard, EntityPage, Layout)
 ```
 
 ## API
-`GET /api/session` · `POST /api/login` · `POST /api/logout` · `GET /api/meta` · `GET /api/stats` · `GET /api/:entity` · `GET /api/:entity/options` · `POST /api/:entity` · `PUT /api/:entity/:id` · `DELETE /api/:entity/:id`
+`GET /api/session` · `POST /api/login` · `POST /api/logout` · `GET /api/meta` · `GET /api/register` · `POST /api/register/student` · `POST /api/register/drive` · `GET /api/stats` · `GET /api/:entity` · `GET /api/:entity/options` · `POST /api/:entity` · `PUT /api/:entity/:id` · `DELETE /api/:entity/:id`
 (composite keys use `_`, e.g. `/api/internship_record/1_2`)
 
 ## Troubleshooting
