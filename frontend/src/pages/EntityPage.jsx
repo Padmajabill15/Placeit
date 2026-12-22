@@ -8,7 +8,7 @@ import { validate, validateField } from '../validate';
 const today = new Date().toISOString().slice(0, 10);
 const pretty = (k) => k.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
-export default function EntityPage({ meta }) {
+export default function EntityPage({ meta, admin, onSignedOut }) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState('');
@@ -25,11 +25,14 @@ export default function EntityPage({ meta }) {
 
   const load = () => {
     setLoading(true);
-    api.get(`/${meta.key}`).then((r) => setRows(r.data)).catch((e) => toast.error(e.response?.data?.message || 'Load failed')).finally(() => setLoading(false));
+    api.get(`/${meta.key}`).then((r) => setRows(r.data)).catch((e) => {
+      if (e.response?.status === 401) onSignedOut();
+      toast.error(e.response?.data?.message || 'Load failed');
+    }).finally(() => setLoading(false));
   };
   const loadOptions = () => {
     const refs = [...new Set(meta.fields.filter((f) => f.type === 'ref').map((f) => f.ref))];
-    refs.forEach((r) => api.get(`/${r}/options`).then((res) => setOpts((o) => ({ ...o, [r]: res.data }))));
+    refs.forEach((r) => api.get(`/${r}/options`).then((res) => setOpts((o) => ({ ...o, [r]: res.data }))).catch(() => {}));
   };
   useEffect(() => { load(); loadOptions(); }, [meta.key]);
 
@@ -63,6 +66,7 @@ export default function EntityPage({ meta }) {
       setModal(false); load();
     } catch (err) {
       const d = err.response?.data;
+      if (err.response?.status === 401) { onSignedOut(); setModal(false); }
       if (d?.errors) setErrors(d.errors);
       toast.error(d?.message || 'Save failed');
     } finally { setSaving(false); }
@@ -70,7 +74,10 @@ export default function EntityPage({ meta }) {
 
   const remove = async () => {
     try { const r = await api.delete(`/${meta.key}/${confirm}`); toast.success(r.data.message); load(); }
-    catch (err) { toast.error(err.response?.data?.message || 'Delete failed'); }
+    catch (err) {
+      if (err.response?.status === 401) onSignedOut();
+      toast.error(err.response?.data?.message || 'Delete failed');
+    }
     setConfirm(null);
   };
 
@@ -101,23 +108,23 @@ export default function EntityPage({ meta }) {
         <div className="actions">
           <div className="search glass"><FiSearch /><input placeholder="Search..." value={q} onChange={(e) => setQ(e.target.value)} /></div>
           <button className="icon-btn" title="Refresh" onClick={load}><FiRefreshCw /></button>
-          <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} className="btn primary" onClick={() => openForm(null)}><FiPlus /> Add New</motion.button>
+          {admin && <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} className="btn primary" onClick={() => openForm(null)}><FiPlus /> Add New</motion.button>}
         </div>
       </div>
 
       <div className="glass table-wrap">
-        {loading ? <div className="loader" /> : !filtered.length ? <p className="empty">No records found. Click “Add New” to create one ✨</p> : (
+        {loading ? <div className="loader" /> : !filtered.length ? <p className="empty">No records found.{admin && ' Click “Add New” to create one ✨'}</p> : (
           <table>
-            <thead><tr>{columns.map((c) => <th key={c.name}>{c.label}</th>)}<th>Actions</th></tr></thead>
+            <thead><tr>{columns.map((c) => <th key={c.name}>{c.label}</th>)}{admin && <th>Actions</th>}</tr></thead>
             <tbody>
               <AnimatePresence>
                 {filtered.map((r, i) => (
                   <motion.tr key={rowId(meta, r)} layout initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 40 }} transition={{ delay: Math.min(i * 0.03, 0.4) }}>
                     {columns.map((c) => <td key={c.name} data-label={c.label}>{cell(c, r)}</td>)}
-                    <td data-label="Actions" className="row-actions">
+                    {admin && <td data-label="Actions" className="row-actions">
                       <button className="icon-btn edit" onClick={() => openForm(r)}><FiEdit2 /></button>
                       <button className="icon-btn del" onClick={() => setConfirm(rowId(meta, r))}><FiTrash2 /></button>
-                    </td>
+                    </td>}
                   </motion.tr>
                 ))}
               </AnimatePresence>

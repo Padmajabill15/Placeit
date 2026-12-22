@@ -1,18 +1,26 @@
 import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import { FiGrid, FiMenu, FiX } from 'react-icons/fi';
-import { Icon } from '../api';
+import { motion, AnimatePresence } from 'framer-motion';
+import toast from 'react-hot-toast';
+import { FiGrid, FiLock, FiLogOut, FiMenu, FiX } from 'react-icons/fi';
+import api, { Icon } from '../api';
+import LoginModal from './LoginModal';
 
-export default function Layout({ meta, children }) {
+export default function Layout({ meta, admin, setAdmin, login, setLogin, children }) {
   const [open, setOpen] = useState(false);
+
+  const logout = async () => {
+    try { const r = await api.post('/logout'); setAdmin(false); toast.success(r.data.message); }
+    catch { toast.error('Logout failed'); }
+  };
+
   return (
     <div className="app">
       <div className="blob b1" /><div className="blob b2" /><div className="blob b3" />
       <aside className={`sidebar glass ${open ? 'open' : ''}`}>
         <div className="brand"><span className="logo">🎓</span> PlaceIt</div>
         <nav>
-          <NavLink to="/" end onClick={() => setOpen(false)}><FiGrid /> Dashboard</NavLink>
+          <NavLink to="/" end onClick={() => setOpen(false)}><FiGrid /> {admin ? 'Dashboard' : 'Home'}</NavLink>
           {meta.map((m, i) => (
             <motion.div key={m.key} initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.04 }}>
               <NavLink to={`/${m.key}`} onClick={() => setOpen(false)}><Icon name={m.icon} /> {m.title}</NavLink>
@@ -25,9 +33,15 @@ export default function Layout({ meta, children }) {
         <header className="topbar">
           <button className="icon-btn menu" onClick={() => setOpen(!open)}>{open ? <FiX /> : <FiMenu />}</button>
           <h2>Internship & Placement Management</h2>
+          {admin
+            ? <button className="btn ghost auth-btn" onClick={logout}><FiLogOut /> Log out</button>
+            : <button className="btn ghost auth-btn" onClick={() => setLogin(true)}><FiLock /> Admin login</button>}
         </header>
         {children}
       </main>
+      <AnimatePresence>
+        {login && <LoginModal onClose={() => setLogin(false)} onLogin={() => { setAdmin(true); setLogin(false); }} />}
+      </AnimatePresence>
     </div>
   );
 }

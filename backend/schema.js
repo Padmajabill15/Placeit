@@ -1,4 +1,5 @@
 // Single source of truth for every entity: drives API, validation and the React UI.
+// public: true = visitors can read it without logging in. Everything else is admin only.
 // labelSql: "$" is replaced with the table alias.
 const today = { type: 'date' };
 export const schema = {
@@ -16,7 +17,7 @@ export const schema = {
     ],
   },
   company: {
-    title: 'Companies', icon: 'briefcase', pk: ['company_id'], labelSql: '$.company_name',
+    title: 'Companies', public: true, icon: 'briefcase', pk: ['company_id'], labelSql: '$.company_name',
     fields: [
       { name: 'company_name', label: 'Company Name', type: 'text', required: true, min: 2, max: 120 },
       { name: 'location', label: 'Location', type: 'text', required: true, min: 2, max: 100, pattern: "^[A-Za-z ,.-]+$", patternMsg: 'Enter a valid city/location' },

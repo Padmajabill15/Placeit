@@ -30,11 +30,14 @@ function Bars({ title, data }) {
   );
 }
 
-export default function Dashboard({ meta }) {
+export default function Dashboard({ meta, onSignedOut }) {
   const [s, setS] = useState(null);
-  useEffect(() => { api.get('/stats').then((r) => setS(r.data)).catch(() => setS({ error: true })); }, []);
+  useEffect(() => { api.get('/stats').then((r) => setS(r.data)).catch((e) => {
+    if (e.response?.status === 401) onSignedOut();
+    else setS({ error: e.response?.data?.message || 'Could not load the dashboard' });
+  }); }, []);
   if (!s) return <div className="loader" />;
-  if (s.error) return <div className="glass card">⚠️ Could not load stats – check the MySQL connection.</div>;
+  if (s.error) return <div className="glass card">⚠️ {s.error}</div>;
 
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
@@ -50,7 +53,7 @@ export default function Dashboard({ meta }) {
           <motion.div key={m.key} initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: i * 0.05 }} whileHover={{ y: -6 }}>
             <Link to={`/${m.key}`} className="stat glass">
               <div className="stat-icon"><Icon name={m.icon} /></div>
-              <div><b><CountUp to={s.counts[m.key]} /></b><small>{m.title}</small></div>
+              <div><b><CountUp to={s.counts[m.key] ?? 0} /></b><small>{m.title}</small></div>
             </Link>
           </motion.div>
         ))}

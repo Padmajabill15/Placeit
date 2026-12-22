@@ -7,6 +7,7 @@ Full-stack project built from the ER diagram: **React (Vite) + Node.js/Express +
 - Full CRUD (Add / Edit / Delete / Search) with data stored in MySQL
 - Validation on **both** frontend and backend (same rules file `validate.js`): required fields, name/email/phone formats, CGPA 0–10, age 17–40, no future application dates, end date ≥ start date, etc.
 - Business rules: student CGPA must meet drive eligibility, an offer needs a registration first, applications must be before the internship deadline, duplicate & foreign-key errors shown as friendly messages
+- **Admin login**: visitors only see the home page and Companies; all other data, and every change, needs the admin email and password (enforced by the API, not just hidden in the UI)
 - Animated glassmorphism UI (Framer Motion), dashboard with live counts and charts, toast notifications, fully responsive (mobile card view + slide-in menu)
 
 ## Requirements
@@ -23,6 +24,9 @@ npm install
 npm start        # http://localhost:5000
 ```
 DB settings are in `backend/.env` (user `root`, password `root123`). You should see "✅ Connected to MySQL".
+
+To log in as admin, set `ADMIN_EMAIL` (default `admin@gmail.com`) and `ADMIN_PASSWORD` (8 characters or more) in `backend/.env` and restart. Without a password only the public pages work.
+On Vercel, add both under Project Settings > Environment Variables, then redeploy.
 
 ### 3. Frontend (new terminal)
 ```bash
@@ -41,7 +45,7 @@ frontend/src/           React app (Dashboard, EntityPage, Layout)
 ```
 
 ## API
-`GET /api/meta` · `GET /api/stats` · `GET /api/:entity` · `GET /api/:entity/options` · `POST /api/:entity` · `PUT /api/:entity/:id` · `DELETE /api/:entity/:id`
+`GET /api/session` · `POST /api/login` · `POST /api/logout` · `GET /api/meta` · `GET /api/stats` · `GET /api/:entity` · `GET /api/:entity/options` · `POST /api/:entity` · `PUT /api/:entity/:id` · `DELETE /api/:entity/:id`
 (composite keys use `_`, e.g. `/api/internship_record/1_2`)
 
 ## Troubleshooting

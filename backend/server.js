@@ -7,21 +7,34 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { schema } from './schema.js';
 import { validate } from './validate.js';
+import { addAuth, isAdmin } from './auth.js';
 
 const sslCfg = process.env.DB_SSL === 'true'
   ? { rejectUnauthorized: true, ...(process.env.DB_CA ? { ca: process.env.DB_CA.replace(/\\n/g, '\n') } : {}) }
   : undefined;
 const DB = process.env.DB_NAME || 'internship_placement_db';
 
+// Hosted MySQL closes idle connections, and Vercel freezes the app between visits, so a pooled
+// connection can already be dead when it is next used. These errors are safe to retry for reads.
+const LOST = ['PROTOCOL_CONNECTION_LOST', 'ECONNRESET', 'EPIPE', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN'];
+const isLost = (e) => LOST.includes(e.code) || /closed state/i.test(e.message);
+async function retry(fn, tries = 3) {
+  for (let i = 1; ; i++) {
+    try { return await fn(); }
+    catch (e) { if (i >= tries || !isLost(e)) throw e; }
+    await new Promise((r) => setTimeout(r, 150 * i));
+  }
+}
+
 // Auto-setup: creates the database, tables and sample data on first run if they are missing
 let ready;
 function ensureDb() {
   ready ??= (async () => {
-    const c = await mysql.createConnection({
+    const c = await retry(() => mysql.createConnection({
       host: process.env.DB_HOST || 'localhost', user: process.env.DB_USER || 'root',
       password: process.env.DB_PASSWORD || 'root123', port: Number(process.env.DB_PORT || 3306),
-      ssl: sslCfg, multipleStatements: true,
-    });
+      ssl: sslCfg, multipleStatements: true, connectTimeout: 5000,
+    }));
     try {
       await c.query(`CREATE DATABASE IF NOT EXISTS \`${DB}\``);
       await c.query(`USE \`${DB}\``);
@@ -46,12 +59,26 @@ const pool = mysql.createPool({
   database: process.env.DB_NAME || 'internship_placement_db',
   ssl: sslCfg,
   dateStrings: true,
-  connectionLimit: 10,
+  // Each Vercel instance has its own pool, so keep it small: free MySQL plans allow few connections
+  connectionLimit: process.env.VERCEL ? 3 : 10,
+  maxIdle: 1,
+  idleTimeout: 30000,
+  enableKeepAlive: true,
+  connectTimeout: 5000,
+});
+const read = (sql, params) => retry(() => pool.query(sql, params));
+// For writes: check the connection first instead of repeating the write
+const getConn = () => retry(async () => {
+  const c = await pool.getConnection();
+  try { await c.ping(); return c; } catch (e) { c.destroy(); throw e; }
 });
 
 const app = express();
+if (process.env.VERCEL) app.set('trust proxy', 1); // real visitor IP for the login limit
 app.use(cors());
 app.use(express.json());
+// Must stay above the data routes
+addAuth(app, (p) => p === '/meta' || Object.keys(schema).some((k) => schema[k].public && p === `/${k}`));
 app.use('/api', async (req, res, next) => { try { await ensureDb(); next(); } catch (e) { dbError(e, res); } });
 
 // ---------- helpers ----------
@@ -77,14 +104,21 @@ function dbError(e, res) {
     ER_NO_REFERENCED_ROW_2: [400, 'A selected related record does not exist'],
     ER_ROW_IS_REFERENCED_2: [409, 'Cannot delete – other records depend on this one'],
     ER_CHECK_CONSTRAINT_VIOLATED: [400, 'A value violates a database rule'],
+    ENOTFOUND: [503, 'Database server not found – it may be paused, or DB_HOST is wrong'],
+    EAI_AGAIN: [503, 'Database server not found – it may be paused, or DB_HOST is wrong'],
+    ETIMEDOUT: [503, 'The database took too long to answer – please try again'],
+    ECONNRESET: [503, 'Lost the database connection – please try again'],
+    PROTOCOL_CONNECTION_LOST: [503, 'Lost the database connection – please try again'],
+    ER_CON_COUNT_ERROR: [503, 'The database is busy – please try again in a moment'],
     ECONNREFUSED: [503, 'Cannot connect to MySQL – is the server running?'],
     ER_ACCESS_DENIED_ERROR: [503, 'MySQL login failed – check DB_USER / DB_PASSWORD in .env'],
     ER_BAD_DB_ERROR: [503, 'Database not found – run database/database.sql in MySQL Workbench'],
   };
   const m = map[e.code] || (e.status && [e.status, e.message]);
+  if (m && m[0] === 503) console.error('Database problem:', e.code, e.message);
   if (m) return res.status(m[0]).json({ message: m[1] });
   console.error(e);
-  res.status(500).json({ message: 'Server error: ' + e.message });
+  res.status(500).json({ message: 'Something went wrong on the server – please try again' });
 }
 
 // ---------- business rules (beyond field validation) ----------
@@ -110,20 +144,21 @@ const ent = (req, res, next) => {
 };
 
 // ---------- routes ----------
+// Visitors only get the definitions of the public entities, so the menu shows just those
 app.get('/api/meta', (req, res) =>
-  res.json(Object.entries(schema).map(([key, t]) => ({ key, title: t.title, icon: t.icon, pk: t.pk, fields: t.fields, extraCols: t.extraCols || [] }))));
+  res.json(Object.entries(schema).filter(([, t]) => t.public || isAdmin(req)).map(([key, t]) => ({ key, title: t.title, icon: t.icon, pk: t.pk, fields: t.fields, extraCols: t.extraCols || [] }))));
 
 app.get('/api/stats', async (req, res) => {
   try {
     const counts = {};
     for (const key of Object.keys(schema)) {
-      const [[r]] = await pool.query(`SELECT COUNT(*) n FROM ${key}`);
+      const [[r]] = await read(`SELECT COUNT(*) n FROM ${key}`);
       counts[key] = r.n;
     }
-    const [appStatus] = await pool.query('SELECT status label, COUNT(*) n FROM internship_application GROUP BY status');
-    const [offerStatus] = await pool.query('SELECT offer_status label, COUNT(*) n FROM placement_offer GROUP BY offer_status');
-    const [[pkg]] = await pool.query('SELECT ROUND(MAX(offered_package),2) maxPkg, ROUND(AVG(offered_package),2) avgPkg FROM placement_offer');
-    const [topCompanies] = await pool.query(`SELECT c.company_name label, COUNT(DISTINCT i.internship_id)+COUNT(DISTINCT d.drive_id) n
+    const [appStatus] = await read('SELECT status label, COUNT(*) n FROM internship_application GROUP BY status');
+    const [offerStatus] = await read('SELECT offer_status label, COUNT(*) n FROM placement_offer GROUP BY offer_status');
+    const [[pkg]] = await read('SELECT ROUND(MAX(offered_package),2) maxPkg, ROUND(AVG(offered_package),2) avgPkg FROM placement_offer');
+    const [topCompanies] = await read(`SELECT c.company_name label, COUNT(DISTINCT i.internship_id)+COUNT(DISTINCT d.drive_id) n
       FROM company c LEFT JOIN internship i ON i.company_id=c.company_id LEFT JOIN placement_drive d ON d.company_id=c.company_id
       GROUP BY c.company_id ORDER BY n DESC LIMIT 5`);
     res.json({ counts, appStatus, offerStatus, pkg, topCompanies });
@@ -132,13 +167,13 @@ app.get('/api/stats', async (req, res) => {
 
 app.get('/api/:entity/options', ent, async (req, res) => {
   try {
-    const [rows] = await pool.query(`SELECT t.${req.t.pk[0]} AS value, ${label(req.t, 't')} AS label FROM ${req.key} t ORDER BY label`);
+    const [rows] = await read(`SELECT t.${req.t.pk[0]} AS value, ${label(req.t, 't')} AS label FROM ${req.key} t ORDER BY label`);
     res.json(rows);
   } catch (e) { dbError(e, res); }
 });
 
 app.get('/api/:entity', ent, async (req, res) => {
-  try { const [rows] = await pool.query(buildSelect(req.key)); res.json(rows); }
+  try { const [rows] = await read(buildSelect(req.key)); res.json(rows); }
   catch (e) { dbError(e, res); }
 });
 
@@ -148,7 +183,7 @@ async function save(req, res, isUpdate) {
   if (Object.keys(errors).length) return res.status(422).json({ message: 'Please fix the highlighted fields', errors });
   let conn;
   try {
-    conn = await pool.getConnection();
+    conn = await getConn();
     const ruleMsg = rules[key] && (await rules[key](data, conn));
     if (ruleMsg) return res.status(422).json({ message: ruleMsg });
 
@@ -184,12 +219,14 @@ app.post('/api/:entity', ent, (req, res) => save(req, res, false));
 app.put('/api/:entity/:id', ent, (req, res) => save(req, res, true));
 
 app.delete('/api/:entity/:id', ent, async (req, res) => {
+  let conn;
   try {
     const [where, vals] = pkWhere(req.t, req.params.id);
-    const [r] = await pool.query(`DELETE FROM ${req.key} WHERE ${where}`, vals);
+    conn = await getConn();
+    const [r] = await conn.query(`DELETE FROM ${req.key} WHERE ${where}`, vals);
     if (!r.affectedRows) return res.status(404).json({ message: 'Record not found' });
     res.json({ message: 'Deleted successfully' });
-  } catch (e) { dbError(e, res); }
+  } catch (e) { dbError(e, res); } finally { conn?.release(); }
 });
 
 export default app;
