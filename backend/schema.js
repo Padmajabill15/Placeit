@@ -1,6 +1,7 @@
 // Single source of truth for every entity: drives API, validation and the React UI.
 // public: true = visitors can read it without logging in. Everything else is admin only.
 // private: true on a field of a public entity = only the admin gets that field.
+// adminOnly: true = a student cannot set the field when registering. hide: true = form only, not in the table.
 // labelSql: "$" is replaced with the table alias.
 const today = { type: 'date' };
 export const schema = {
@@ -23,6 +24,7 @@ export const schema = {
       { name: 'company_name', label: 'Company Name', type: 'text', required: true, min: 2, max: 120 },
       { name: 'location', label: 'Location', type: 'text', required: true, min: 2, max: 100, pattern: "^[A-Za-z ,.-]+$", patternMsg: 'Enter a valid city/location' },
       { name: 'contact_email', label: 'Contact Email', type: 'email', required: true },
+      { name: 'website', label: 'Website', type: 'url' },
     ],
   },
   student: {
@@ -37,6 +39,9 @@ export const schema = {
       { name: 'cgpa', label: 'CGPA', type: 'number', required: true, min: 0, max: 10, step: 0.01 },
       { name: 'dept_id', label: 'Department', type: 'ref', ref: 'department', required: true },
       { name: 'phones', label: 'Phone(s) – comma separated', type: 'phones', required: true },
+      { name: 'skills', label: 'Skills', type: 'text', max: 300 },
+      { name: 'resume_link', label: 'Resume Link', type: 'url' },
+      { name: 'cgpa_status', label: 'CGPA Check', type: 'enum', options: ['Unverified', 'Verified'], required: true, adminOnly: true },
     ],
   },
   internship: {
@@ -48,6 +53,10 @@ export const schema = {
       { name: 'deadline', label: 'Deadline', type: 'date', required: true },
       { name: 'company_id', label: 'Company', type: 'ref', ref: 'company', required: true },
       { name: 'coordinator_id', label: 'Managed By', type: 'ref', ref: 'coordinator', required: true, private: true },
+      { name: 'eligibility_cgpa', label: 'Eligibility CGPA', type: 'number', min: 0, max: 10, step: 0.01 },
+      { name: 'skills', label: 'Skills Needed', type: 'text', max: 300 },
+      { name: 'description', label: 'Description', type: 'textarea', max: 2000, hide: true },
+      { name: 'apply_link', label: 'Company Apply Link', type: 'url', private: true },
     ],
   },
   internship_application: {
@@ -56,7 +65,7 @@ export const schema = {
       { name: 'student_id', label: 'Student', type: 'ref', ref: 'student', required: true },
       { name: 'internship_id', label: 'Internship', type: 'ref', ref: 'internship', required: true },
       { name: 'application_date', label: 'Application Date', type: 'date', required: true, past: true },
-      { name: 'status', label: 'Status', type: 'enum', options: ['Pending', 'Shortlisted', 'Accepted', 'Rejected'], required: true },
+      { name: 'status', label: 'Status', type: 'enum', options: ['Pending', 'Shortlisted', 'Interview', 'Accepted', 'Rejected'], required: true },
     ],
   },
   internship_record: {
@@ -78,6 +87,10 @@ export const schema = {
       { name: 'package_lpa', label: 'Package (LPA)', type: 'number', required: true, min: 0.5, max: 100 },
       { name: 'drive_date', label: 'Drive Date', type: 'date', required: true },
       { name: 'eligibility_cgpa', label: 'Eligibility CGPA', type: 'number', required: true, min: 0, max: 10, step: 0.01 },
+      { name: 'apply_by', label: 'Apply By', type: 'date' },
+      { name: 'skills', label: 'Skills Needed', type: 'text', max: 300 },
+      { name: 'description', label: 'Description', type: 'textarea', max: 2000, hide: true },
+      { name: 'apply_link', label: 'Company Apply Link', type: 'url', private: true },
     ],
   },
   registers_for: {
@@ -87,6 +100,22 @@ export const schema = {
       { name: 'drive_id', label: 'Placement Drive', type: 'ref', ref: 'placement_drive', required: true },
       { name: 'coordinator_id', label: 'Coordinator', type: 'ref', ref: 'coordinator', required: true },
       { name: 'registration_date', label: 'Registration Date', type: 'date', required: true, past: true },
+      { name: 'status', label: 'Status', type: 'enum', options: ['Registered', 'Shortlisted', 'Interview', 'Selected', 'Rejected'], required: true },
+    ],
+  },
+  interview: {
+    title: 'Interviews', icon: 'calendar', pk: ['interview_id'], labelSql: "CONCAT('INT-',$.interview_id)",
+    fields: [
+      { name: 'student_id', label: 'Student', type: 'ref', ref: 'student', required: true },
+      { name: 'internship_id', label: 'Internship', type: 'ref', ref: 'internship' },
+      { name: 'drive_id', label: 'Placement Drive', type: 'ref', ref: 'placement_drive' },
+      { name: 'round_name', label: 'Round', type: 'text', required: true, min: 2, max: 100 },
+      { name: 'interview_date', label: 'Date', type: 'date', required: true },
+      { name: 'interview_time', label: 'Time', type: 'time', required: true },
+      { name: 'mode', label: 'Mode', type: 'enum', options: ['Online', 'In person'], required: true },
+      { name: 'place', label: 'Meeting Link or Venue', type: 'text', required: true, min: 2, max: 500 },
+      { name: 'result', label: 'Result', type: 'enum', options: ['Scheduled', 'Passed', 'Failed', 'Cancelled'], required: true },
+      { name: 'note', label: 'Note for Student', type: 'textarea', max: 500, hide: true },
     ],
   },
   placement_offer: {
@@ -99,6 +128,15 @@ export const schema = {
       { name: 'offered_package', label: 'Offered Package (LPA)', type: 'number', required: true, min: 0.5, max: 100 },
       { name: 'offer_date', label: 'Offer Date', type: 'date', required: true },
       { name: 'offer_status', label: 'Offer Status', type: 'enum', options: ['Offered', 'Accepted', 'Declined'], required: true },
+    ],
+  },
+  announcement: {
+    title: 'Announcements', icon: 'bell', pk: ['announcement_id'], labelSql: '$.title',
+    fields: [
+      { name: 'title', label: 'Title', type: 'text', required: true, min: 3, max: 150 },
+      { name: 'message', label: 'Message', type: 'textarea', required: true, min: 3, max: 2000 },
+      { name: 'link', label: 'Link', type: 'url' },
+      { name: 'posted_on', label: 'Posted On', type: 'date', required: true },
     ],
   },
 };

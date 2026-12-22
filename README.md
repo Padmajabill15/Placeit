@@ -10,6 +10,16 @@ Full-stack project built from the ER diagram: **React (Vite) + Node.js/Express +
 - **Admin login**: visitors only see the home page, Companies, Internships (without the coordinator's name), Placement Drives and Placement Offers (without the student's name), and can register as a student or for a drive. The student list is never shown to them; all other data, and every change, needs the admin email and password (enforced by the API, not just hidden in the UI)
 - Animated glassmorphism UI (Framer Motion), dashboard with live counts and charts, toast notifications, fully responsive (mobile card view + slide-in menu)
 
+## The flow
+1. **Student** creates an account, adds skills and a resume link, and sees the internships and drives they qualify for
+2. **Student** applies in one click; a company apply link is shown when there is one
+3. **Admin** opens **Applicants**: shortlists, schedules interviews and makes offers
+4. **Student** gets a notification at every step and tracks it under **My Applications**
+5. **Student** accepts or declines the offer
+
+Students only ever see their own data. Students added by the college (or who forgot their password) use a one-time code: **Students → key icon**, then **Student login → have a code?**
+Notifications are shown inside the app; it does not send email or SMS.
+
 ## Requirements
 Node.js 18+, MySQL 8.0+, MySQL Workbench
 
@@ -40,12 +50,16 @@ npm run dev      # open http://localhost:5173
 database/database.sql   all CREATE TABLE + sample INSERT queries
 backend/server.js       Express REST API (generic CRUD + stats + business rules)
 backend/schema.js       entity definitions (fields + validation rules)
+backend/migrate.js      adds new columns and tables to an existing database on start
+backend/flow.js         applying, stages and notifications
+backend/portal.js       student login, student pages and the admin applicants API
+backend/register.js     public registration forms
 backend/validate.js     shared validator (copied to frontend/src)
 frontend/src/           React app (Dashboard, EntityPage, Layout)
 ```
 
 ## API
-`GET /api/session` · `POST /api/login` · `POST /api/logout` · `GET /api/meta` · `GET /api/register` · `POST /api/register/student` · `POST /api/register/drive` · `GET /api/stats` · `GET /api/:entity` · `GET /api/:entity/options` · `POST /api/:entity` · `PUT /api/:entity/:id` · `DELETE /api/:entity/:id`
+`GET /api/session` · `POST /api/login` · `POST /api/logout` · `GET /api/meta` · `GET /api/register` · `POST /api/register/student` · `POST /api/register/drive` · `/api/portal/*` (student) · `/api/admin/*` (admin) · `GET /api/stats` · `GET /api/:entity` · `GET /api/:entity/options` · `POST /api/:entity` · `PUT /api/:entity/:id` · `DELETE /api/:entity/:id`
 (composite keys use `_`, e.g. `/api/internship_record/1_2`)
 
 ## Troubleshooting

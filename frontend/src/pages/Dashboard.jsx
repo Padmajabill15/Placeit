@@ -48,6 +48,13 @@ export default function Dashboard({ meta, onSignedOut }) {
           <div><small>Average Package</small><b>{s.pkg.avgPkg ?? 0} LPA</b></div>
         </div>
       </div>
+      <div className="glass card notice todo">
+        <strong>Needs your attention</strong>
+        <Link to="/applicants" className="link">{s.todo.review} to review</Link>
+        <Link to="/interview" className="link">{s.todo.interviews} upcoming interviews</Link>
+        <Link to="/interview" className="link">{s.todo.results} interview results to enter</Link>
+        <Link to="/student" className="link">{s.todo.cgpa} CGPAs to verify</Link>
+      </div>
       <div className="stats-grid">
         {meta.map((m, i) => (
           <motion.div key={m.key} initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: i * 0.05 }} whileHover={{ y: -6 }}>

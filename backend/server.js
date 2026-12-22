@@ -8,6 +8,9 @@ import { fileURLToPath } from 'url';
 import { schema } from './schema.js';
 import { validate } from './validate.js';
 import { addAuth, isAdmin } from './auth.js';
+import { addPortal } from './portal.js';
+import { afterSave, interviewRule, today } from './flow.js';
+import { migrate } from './migrate.js';
 import { addRegistration, isPublicWrite } from './register.js';
 
 const sslCfg = process.env.DB_SSL === 'true'
@@ -39,14 +42,16 @@ function ensureDb() {
     try {
       await c.query(`CREATE DATABASE IF NOT EXISTS \`${DB}\``);
       await c.query(`USE \`${DB}\``);
-      const [t] = await c.query("SHOW TABLES LIKE 'department'");
-      if (!t.length) {
-        const dir = path.dirname(fileURLToPath(import.meta.url));
-        const sql = fs.readFileSync(path.join(dir, '../database/database.sql'), 'utf8')
-          .replace(/^(DROP DATABASE|CREATE DATABASE|USE)\b.*$/gim, '');
-        await c.query(sql);
-        console.log('✅ Database tables created');
-      }
+      await migrate(c, async () => {
+        const [t] = await c.query("SHOW TABLES LIKE 'department'");
+        if (!t.length) {
+          const dir = path.dirname(fileURLToPath(import.meta.url));
+          const sql = fs.readFileSync(path.join(dir, '../database/database.sql'), 'utf8')
+            .replace(/^(DROP DATABASE|CREATE DATABASE|USE)\b.*$/gim, '');
+          await c.query(sql);
+          console.log('✅ Database tables created');
+        }
+      });
     } finally { await c.end(); }
   })().catch((e) => { ready = null; throw e; });
   return ready;
@@ -79,7 +84,8 @@ if (process.env.VERCEL) app.set('trust proxy', 1); // real visitor IP for the lo
 app.use(cors());
 app.use(express.json());
 // Must stay above the data routes
-addAuth(app, (req) => isPublicWrite(req) || (['GET', 'HEAD'].includes(req.method)
+// /portal routes do their own check: each one needs the student's own login
+addAuth(app, (req) => isPublicWrite(req) || req.path.startsWith('/portal/') || (['GET', 'HEAD'].includes(req.method)
   && (['/meta', '/register'].includes(req.path) || Object.keys(schema).some((k) => schema[k].public && req.path === `/${k}`))));
 app.use('/api', async (req, res, next) => { try { await ensureDb(); next(); } catch (e) { dbError(e, res); } });
 
@@ -116,6 +122,7 @@ function dbError(e, res) {
     ER_ACCESS_DENIED_ERROR: [503, 'MySQL login failed – check DB_USER / DB_PASSWORD in .env'],
     ER_BAD_DB_ERROR: [503, 'Database not found – run database/database.sql in MySQL Workbench'],
   };
+  if (e.status && !e.code) return res.status(e.status).json({ message: e.message });
   const m = map[e.code] || (e.status && [e.status, e.message]);
   if (m && m[0] === 503) console.error('Database problem:', e.code, e.message);
   if (m) return res.status(m[0]).json({ message: m[1] });
@@ -125,6 +132,7 @@ function dbError(e, res) {
 
 // ---------- business rules (beyond field validation) ----------
 const rules = {
+  interview: interviewRule,
   async internship_application(d, c) {
     const [[i]] = await c.query('SELECT deadline FROM internship WHERE internship_id=?', [d.internship_id]);
     if (i && d.application_date > i.deadline) return `Application date is after the internship deadline (${i.deadline})`;
@@ -147,6 +155,7 @@ const ent = (req, res, next) => {
 
 // ---------- routes ----------
 addRegistration(app, { read, getConn, save, dbError });
+addPortal(app, { read, getConn, dbError });
 
 // Visitors only get the definitions of the public entities, so the menu shows just those
 app.get('/api/meta', (req, res) =>
@@ -156,17 +165,20 @@ app.get('/api/meta', (req, res) =>
 app.get('/api/stats', async (req, res) => {
   try {
     const counts = {};
-    for (const key of Object.keys(schema)) {
-      const [[r]] = await read(`SELECT COUNT(*) n FROM ${key}`);
-      counts[key] = r.n;
-    }
+    const [[n]] = await read(`SELECT ${Object.keys(schema).map((k) => `(SELECT COUNT(*) FROM ${k}) AS ${k}`).join(', ')}`);
+    Object.assign(counts, n);
+    const [[todo]] = await read(`SELECT
+      (SELECT COUNT(*) FROM internship_application WHERE status='Pending') + (SELECT COUNT(*) FROM registers_for WHERE status='Registered') AS review,
+      (SELECT COUNT(*) FROM interview WHERE result='Scheduled' AND interview_date >= ?) AS interviews,
+      (SELECT COUNT(*) FROM interview WHERE result='Scheduled' AND interview_date < ?) AS results,
+      (SELECT COUNT(*) FROM student WHERE cgpa_status='Unverified') AS cgpa`, [today(), today()]);
     const [appStatus] = await read('SELECT status label, COUNT(*) n FROM internship_application GROUP BY status');
     const [offerStatus] = await read('SELECT offer_status label, COUNT(*) n FROM placement_offer GROUP BY offer_status');
     const [[pkg]] = await read('SELECT ROUND(MAX(offered_package),2) maxPkg, ROUND(AVG(offered_package),2) avgPkg FROM placement_offer');
     const [topCompanies] = await read(`SELECT c.company_name label, COUNT(DISTINCT i.internship_id)+COUNT(DISTINCT d.drive_id) n
       FROM company c LEFT JOIN internship i ON i.company_id=c.company_id LEFT JOIN placement_drive d ON d.company_id=c.company_id
       GROUP BY c.company_id ORDER BY n DESC LIMIT 5`);
-    res.json({ counts, appStatus, offerStatus, pkg, topCompanies });
+    res.json({ counts, todo, appStatus, offerStatus, pkg, topCompanies });
   } catch (e) { dbError(e, res); }
 });
 
@@ -202,9 +214,10 @@ async function save(req, res, isUpdate) {
     if (phoneField) { phones = data[phoneField.name]; delete data[phoneField.name]; }
 
     await conn.beginTransaction();
-    let id;
+    let id, before = null;
     if (isUpdate) {
       const [where, vals] = pkWhere(t, req.params.id);
+      [[before = null]] = await conn.query(`SELECT * FROM ${key} WHERE ${where} FOR UPDATE`, vals);
       const [r] = await conn.query(`UPDATE ${key} SET ? WHERE ${where}`, [data, ...vals]);
       if (!r.affectedRows) { await conn.rollback(); return res.status(404).json({ message: 'Record not found' }); }
       id = vals[0];
@@ -218,6 +231,8 @@ async function save(req, res, isUpdate) {
       id = r.insertId;
     }
     if (phones) for (const p of phones) await conn.query('INSERT INTO student_phone (student_id, phone) VALUES (?,?)', [id, p]);
+    if (req.alsoSave) await req.alsoSave(conn, id);
+    await afterSave(conn, key, id, data, before);
     await conn.commit();
     res.status(isUpdate ? 200 : 201).json({ message: isUpdate ? 'Updated successfully' : 'Created successfully', id });
   } catch (e) {

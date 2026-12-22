@@ -1,5 +1,7 @@
 import { schema } from './schema.js';
 import { validateField } from './validate.js';
+import { apply, today } from './flow.js';
+import { hashPassword, passwordProblem } from './portal.js';
 
 // Public registration: visitors can add themselves and join a drive, but never read student data back.
 const WINDOW_MS = 15 * 60 * 1000;
@@ -8,7 +10,7 @@ const PER_EMAIL = 5; // wrong email + date of birth guesses
 
 // Kept in memory, so on Vercel each running instance counts separately.
 const hits = new Map();
-function count(key, add = 1) {
+export function count(key, add = 1) {
   const now = Date.now();
   for (const [k, h] of hits) if (h.until <= now) hits.delete(k);
   const h = hits.get(key) || { n: 0, until: now + WINDOW_MS };
@@ -19,15 +21,16 @@ function count(key, add = 1) {
 const limit = (req, res, next) => (count(`ip:${req.ip}`) > PER_IP
   ? res.status(429).json({ message: 'Too many registrations from this network – try again in 15 minutes' }) : next());
 
-const today = () => new Date().toISOString().slice(0, 10);
 // Anyone can call these, so accept only plain text and numbers, never nested objects
-const plain = (v) => (['string', 'number'].includes(typeof v) ? String(v) : '');
+export const plain = (v) => (['string', 'number'].includes(typeof v) ? String(v) : '');
 
 const driveFields = [
   { name: 'email', label: 'Email', type: 'email', required: true },
   { name: 'dob', label: 'Date of Birth', type: 'date', required: true },
   { name: 'drive_id', label: 'Placement Drive', type: 'ref', required: true },
 ];
+
+const studentFields = [...schema.student.fields.filter((f) => !f.adminOnly), { name: 'password', label: 'Create Password', type: 'password', required: true }];
 
 export const isPublicWrite = (req) => req.method === 'POST' && ['/register/student', '/register/drive'].includes(req.path);
 
@@ -38,15 +41,21 @@ export function addRegistration(app, { read, getConn, save, dbError }) {
       const [departments] = await read('SELECT dept_id AS value, dept_name AS label FROM department ORDER BY dept_name');
       const [drives] = await read(`SELECT d.drive_id AS value, CONCAT(c.company_name, ' – ', d.job_role) AS label,
         d.package_lpa, d.drive_date, d.eligibility_cgpa FROM placement_drive d JOIN company c ON c.company_id = d.company_id
-        WHERE d.drive_date >= ? ORDER BY d.drive_date`, [today()]);
-      res.json({ studentFields: schema.student.fields, driveFields, departments, drives });
+        WHERE COALESCE(d.apply_by, d.drive_date) >= ? ORDER BY d.drive_date`, [today()]);
+      res.json({ studentFields, driveFields, departments, drives });
     } catch (e) { dbError(e, res); }
   });
 
-  app.post('/api/register/student', limit, (req, res) => {
+  app.post('/api/register/student', limit, async (req, res) => {
+    const { password } = req.body || {};
+    const problem = passwordProblem(password);
+    if (problem) return res.status(422).json({ message: problem, errors: { password: problem } });
+    const hash = await hashPassword(password);
     req.key = 'student';
     req.t = schema.student;
     req.body = Object.fromEntries(schema.student.fields.map((f) => [f.name, plain(req.body?.[f.name])]));
+    req.body.cgpa_status = 'Unverified';
+    req.alsoSave = (c, id) => c.query('INSERT INTO student_account (student_id, password_hash) VALUES (?,?)', [id, hash]);
     return save(req, res, false);
   });
 
@@ -68,16 +77,9 @@ export function addRegistration(app, { read, getConn, save, dbError }) {
         count(guessKey);
         return res.status(404).json({ message: 'No student matches this email and date of birth. Register as a student first.' });
       }
-      const [[drive]] = await conn.query('SELECT eligibility_cgpa FROM placement_drive WHERE drive_id = ? AND drive_date >= ?', [d.drive_id, today()]);
-      if (!drive) return res.status(422).json({ message: 'This drive is no longer open' });
-      if (Number(s.cgpa) < Number(drive.eligibility_cgpa)) return res.status(422).json({ message: `This drive needs a CGPA of ${drive.eligibility_cgpa} or more` });
-      // The student's own department coordinator if there is one, otherwise the first coordinator
-      const [[c]] = await conn.query('SELECT coordinator_id FROM coordinator ORDER BY dept_id = ? DESC, coordinator_id LIMIT 1', [s.dept_id]);
-      if (!c) return res.status(503).json({ message: 'No coordinator is available yet – please contact the placement office' });
-      await conn.query('INSERT INTO registers_for SET ?', [{ student_id: s.student_id, drive_id: d.drive_id, coordinator_id: c.coordinator_id, registration_date: today() }]);
+      await apply(conn, 'drive', d.drive_id, s);
       res.status(201).json({ message: 'You are registered for this drive' });
     } catch (e) {
-      if (e.code === 'ER_DUP_ENTRY') return res.status(409).json({ message: 'You are already registered for this drive' });
       dbError(e, res);
     } finally { conn?.release(); }
   });

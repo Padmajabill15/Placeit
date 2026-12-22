@@ -13,6 +13,7 @@ export function validateField(f, raw) {
   let v = typeof raw === 'string' ? raw.trim() : raw;
   if (v === undefined || v === null || v === '') return f.required ? [`${f.label} is required`, null] : [null, null];
   switch (f.type) {
+    case 'textarea':
     case 'text': {
       const min = f.min || 1, max = f.max || 255;
       if (v.length < min) return [`${f.label} must be at least ${min} characters`];
@@ -42,6 +43,16 @@ export function validateField(f, raw) {
       }
       return [null, v];
     }
+    case 'time':
+      return /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(v) ? [null, v.slice(0, 5)] : ['Enter a valid time'];
+    case 'url': {
+      // Only web links: this also blocks javascript: links
+      let ok = false;
+      try { ok = ['http:', 'https:'].includes(new URL(v).protocol); } catch { /* not a link */ }
+      return ok && v.length <= 500 ? [null, v] : ['Enter a full link starting with https://'];
+    }
+    case 'password':
+      return raw.length >= 8 && raw.length <= 72 ? [null, raw] : ['Password must be 8 to 72 characters'];
     case 'enum':
       return f.options.includes(v) ? [null, v] : [`Choose a valid ${f.label}`];
     case 'phones': {

@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { FiLock } from 'react-icons/fi';
 import api, { Icon } from '../api';
 
 const services = [
@@ -12,7 +11,7 @@ const services = [
 ];
 
 // Public home page: no student, coordinator or placement data here
-export default function Home({ onLogin }) {
+export default function Home() {
   const [companies, setCompanies] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -22,12 +21,14 @@ export default function Home({ onLogin }) {
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
       <div className="hero glass">
-        <div><h1>Welcome to PlaceIt 👋</h1><p>Internships and campus placements, managed in one place.</p></div>
+        <div><h1>Welcome to PlaceIt 👋</h1><p>Find internships and placements, apply, and track every step in one place.</p></div>
         <div className="actions">
-          <Link to="/register/student" className="btn primary">Student registration</Link>
-          <button className="btn ghost" onClick={onLogin}><FiLock /> Admin login</button>
+          <Link to="/register/student" className="btn primary">Create student account</Link>
         </div>
       </div>
+
+      <h2 className="section-title">How it works</h2>
+      <ol className="glass card steps how">{['Create your account', 'Find jobs you qualify for', 'Apply and get shortlisted', 'Attend interviews', 'Accept your offer'].map((x) => <li key={x} className="on">{x}</li>)}</ol>
 
       <h2 className="section-title">Our Services</h2>
       <div className="charts">

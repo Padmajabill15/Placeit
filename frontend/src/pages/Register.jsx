@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import api, { Icon } from '../api';
+import { message as errorText } from '../components/ui';
 import { validateField } from '../validate';
 
 const text = {
-  student: { title: 'Student Registration', icon: 'users', button: 'Register', done: 'You are registered as a student.' },
+  student: { title: 'Student Registration', icon: 'users', button: 'Create account', done: 'You are registered as a student.' },
   drive: { title: 'Drive Registration', icon: 'check-square', button: 'Register for drive', done: 'You are registered for this drive.' },
 };
 
 // Public forms: they send details in, and never show any student's data
-export default function Register({ kind }) {
+export default function Register({ kind, onLogin }) {
+  const go = useNavigate();
   const t = text[kind];
   const [info, setInfo] = useState(null);
   const [form, setForm] = useState({});
@@ -40,6 +42,11 @@ export default function Register({ kind }) {
     setBusy(true);
     try {
       await api.post(`/register/${kind}`, form);
+      if (kind === 'student') {
+        // Registered: log straight in. If that fails, the message below still confirms the account.
+        try { await api.post('/portal/login', { email: form.email, password: form.password }); await onLogin(); go('/'); return; }
+        catch (err) { setMessage(errorText(err)); }
+      }
       setDone(true); setForm({}); setMessage('');
     } catch (err) {
       const d = err.response?.data;
@@ -54,6 +61,8 @@ export default function Register({ kind }) {
       <select {...p}><option value="">— Select {f.label} —</option>
         {(kind === 'drive' ? info.drives : info.departments).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>);
+    if (f.type === 'password') return <input type="password" autoComplete="new-password" placeholder="8 or more characters" {...p} />;
+    if (f.type === 'url') return <input type="url" placeholder="https://drive.google.com/…" {...p} />;
     if (f.type === 'date') return <input type="date" {...p} />;
     if (f.type === 'number') return <input type="number" step={f.step || 'any'} min={f.min} max={f.max} {...p} />;
     return <input type={f.type === 'email' ? 'email' : 'text'} placeholder={f.type === 'phones' ? '9876543210, 8765432109' : ''} {...p} />;
@@ -65,12 +74,12 @@ export default function Register({ kind }) {
       {done ? (
         <div className="glass card locked" role="status">
           <h2>✅ {t.done}</h2>
-          {kind === 'student' && <Link to="/register/drive" className="btn primary">Register for a placement drive</Link>}
+          {kind === 'student' && <Link to="/login" className="btn primary">Log in</Link>}
           <button className="btn ghost" onClick={() => setDone(false)}>{kind === 'student' ? 'Register another student' : 'Register for another drive'}</button>
         </div>
       ) : !info ? (message ? <div className="glass card" role="alert">⚠️ {message}</div> : <div className="loader" />) : (
         <form className="glass card register" noValidate onSubmit={submit}>
-          {kind === 'drive' && <p className="muted">Use the email and date of birth from your student registration. Not registered yet? <Link to="/register/student" className="link">Register as a student</Link></p>}
+          {kind === 'drive' && <p className="muted">Use the email and date of birth from your student registration. Or <Link to="/login" className="link">log in</Link> to apply and track everything. Not registered yet? <Link to="/register/student" className="link">Register as a student</Link></p>}
           {kind === 'drive' && !info.drives.length && <p>No upcoming drives right now.</p>}
           <div className="form-grid">
             {fields.map((f) => (
