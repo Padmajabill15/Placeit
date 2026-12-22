@@ -177,7 +177,9 @@ INSERT INTO placement_drive (company_id, job_role, package_lpa, drive_date, elig
 INSERT INTO registers_for VALUES (1, 2, 2, '2026-12-15'), (2, 1, 3, '2026-12-16'), (3, 2, 2, '2026-12-15');
 
 INSERT INTO placement_offer (drive_id, student_id, offered_package, offer_date, offer_status) VALUES
-(2, 3, 8.00, '2027-02-12', 'Offered');
+(2, 3, 8.00, '2027-02-12', 'Offered'),
+(1, 2, 4.50, '2027-01-22', 'Accepted'),
+(2, 1, 8.00, '2027-02-12', 'Offered');
 
 -- ---------- USEFUL QUERIES ----------
 -- SELECT * FROM student_details;

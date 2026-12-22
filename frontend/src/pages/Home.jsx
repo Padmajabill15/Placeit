@@ -8,7 +8,7 @@ const services = [
   { icon: 'award', to: '/internship', link: 'View internships', title: 'Internships', text: 'Internship roles with their stipend, duration and deadline, from application to completion.' },
   { icon: 'target', title: 'Placement Drives', text: 'Company drives with the job role, package and the CGPA needed to take part.' },
   { icon: 'check-square', to: '/register/drive', link: 'Register for a drive', title: 'Drive Registration', text: 'Registered students can sign up for an upcoming placement drive.' },
-  { icon: 'gift', title: 'Placement Offers', text: 'Offers are recorded and followed until they are accepted or declined.' },
+  { icon: 'gift', to: '/placement_offer', link: 'View offers', title: 'Placement Offers', text: 'Offers are recorded and followed until they are accepted or declined.' },
 ];
 
 // Public home page: no student, coordinator or placement data here

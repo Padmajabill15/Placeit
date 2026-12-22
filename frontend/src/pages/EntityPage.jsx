@@ -12,6 +12,7 @@ export default function EntityPage({ meta, admin, onSignedOut }) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState('');
+  const [picked, setPicked] = useState({}); // chosen status filters, e.g. { offer_status: 'Accepted' }
   const [opts, setOpts] = useState({});
   const [modal, setModal] = useState(false);
   const [editId, setEditId] = useState(null);
@@ -39,8 +40,8 @@ export default function EntityPage({ meta, admin, onSignedOut }) {
 
   const filtered = useMemo(() => {
     const s = q.toLowerCase();
-    return rows.filter((r) => !s || Object.values(r).some((v) => String(v ?? '').toLowerCase().includes(s)));
-  }, [rows, q]);
+    return rows.filter((r) => Object.entries(picked).every(([k, v]) => !v || r[k] === v)).filter((r) => !s || Object.values(r).some((v) => String(v ?? '').toLowerCase().includes(s)));
+  }, [rows, q, picked]);
 
   const openForm = (row) => {
     setForm(Object.fromEntries(meta.fields.map((f) => [f.name, row?.[f.name] ?? ''])));
@@ -108,6 +109,12 @@ export default function EntityPage({ meta, admin, onSignedOut }) {
         <h1><Icon name={meta.icon} /> {meta.title}</h1>
         <div className="actions">
           <div className="search glass"><FiSearch /><input placeholder="Search..." value={q} onChange={(e) => setQ(e.target.value)} /></div>
+          {meta.fields.filter((f) => f.type === 'enum').map((f) => (
+            <select key={f.name} aria-label={`Filter by ${f.label}`} value={picked[f.name] || ''} onChange={(e) => setPicked((p) => ({ ...p, [f.name]: e.target.value }))}>
+              <option value="">{f.label}: All</option>
+              {f.options.map((o) => <option key={o}>{o}</option>)}
+            </select>
+          ))}
           <button className="icon-btn" title="Refresh" onClick={load}><FiRefreshCw /></button>
           {admin && <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} className="btn primary" onClick={() => openForm(null)}><FiPlus /> Add New</motion.button>}
         </div>

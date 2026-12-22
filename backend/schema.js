@@ -90,10 +90,12 @@ export const schema = {
     ],
   },
   placement_offer: {
-    title: 'Placement Offers', icon: 'gift', pk: ['offer_id'], labelSql: "CONCAT('OFF-',$.offer_id)",
+    title: 'Placement Offers', public: true, icon: 'gift', pk: ['offer_id'], labelSql: "CONCAT('OFF-',$.offer_id)",
+    extraSelect: ['(SELECT c.company_name FROM placement_drive d JOIN company c ON c.company_id=d.company_id WHERE d.drive_id=t.drive_id) AS company_name'],
+    extraCols: [{ name: 'company_name', label: 'Company' }],
     fields: [
       { name: 'drive_id', label: 'Placement Drive', type: 'ref', ref: 'placement_drive', required: true },
-      { name: 'student_id', label: 'Student', type: 'ref', ref: 'student', required: true },
+      { name: 'student_id', label: 'Student', type: 'ref', ref: 'student', required: true, private: true },
       { name: 'offered_package', label: 'Offered Package (LPA)', type: 'number', required: true, min: 0.5, max: 100 },
       { name: 'offer_date', label: 'Offer Date', type: 'date', required: true },
       { name: 'offer_status', label: 'Offer Status', type: 'enum', options: ['Offered', 'Accepted', 'Declined'], required: true },
